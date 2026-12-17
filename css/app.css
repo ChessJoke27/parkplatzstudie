@@ -139,9 +139,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .tabbar svg { width: 24px; height: 24px; }
 
 /* Rundgang */
-.round { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); padding: calc(var(--safe-t) + 8px) 12px calc(var(--safe-b) + 10px); user-select: none; -webkit-user-select: none; touch-action: manipulation; z-index: 30; }
+.round { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); padding: calc(var(--safe-t) + 8px) 12px calc(var(--safe-b) + 10px); user-select: none; -webkit-user-select: none; touch-action: manipulation; z-index: 30; }
 .round-head { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.round-head .x { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--surface-2); font-size: 1.1rem; }
+.round-head .x { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--ink-3); background: var(--surface-2); color: var(--ink); font-size: 1.15rem; font-weight: 700; }
 .round-head .meta { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .round-head .meta::-webkit-scrollbar { display: none; }
 .round-head .meta button { flex: none; border: 0; background: var(--surface-2); border-radius: 999px; padding: 6px 11px; font-size: .82rem; font-weight: 600; color: var(--ink-2); }
