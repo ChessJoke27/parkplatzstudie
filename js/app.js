@@ -74,8 +74,11 @@ export function toast(text, ms = 2600) {
 }
 
 export function sheet(title, content, { onClose } = {}) {
-  const close = () => { bd.remove(); onClose?.(); };
-  const bd = h('div', { class: 'backdrop', onclick: e => { if (e.target === bd) close(); } },
+  // close(): von Knöpfen im Sheet – Ergebnis setzt der Knopf selbst.
+  // dismiss(): Tipp neben das Sheet – gilt als Abbrechen.
+  const close = () => bd.remove();
+  const dismiss = () => { close(); onClose?.(); };
+  const bd = h('div', { class: 'backdrop', onclick: e => { if (e.target === bd) dismiss(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-label': title },
       h('div', { class: 'grab' }), title ? h('h2', {}, title) : null,
       typeof content === 'function' ? content(close) : content));
