@@ -1,0 +1,20 @@
+{
+  "_hinweis": "Schulferien allgemeinbildender Schulen in Mecklenburg-Vorpommern. Jeweils erster und letzter Ferientag. Bei Bedarf hier ergänzen oder korrigieren.",
+  "MV": [
+    { "from": "2026-02-09", "to": "2026-02-20", "name": "Winterferien" },
+    { "from": "2026-03-30", "to": "2026-04-08", "name": "Osterferien" },
+    { "from": "2026-05-15", "to": "2026-05-15", "name": "Ferientag" },
+    { "from": "2026-05-22", "to": "2026-05-26", "name": "Pfingstferien" },
+    { "from": "2026-07-13", "to": "2026-08-22", "name": "Sommerferien" },
+    { "from": "2026-10-15", "to": "2026-10-24", "name": "Herbstferien" },
+    { "from": "2026-11-26", "to": "2026-11-27", "name": "Ferientage" },
+    { "from": "2026-12-21", "to": "2027-01-02", "name": "Weihnachtsferien" },
+    { "from": "2027-02-08", "to": "2027-02-19", "name": "Winterferien" },
+    { "from": "2027-03-24", "to": "2027-04-02", "name": "Osterferien" },
+    { "from": "2027-05-07", "to": "2027-05-07", "name": "Ferientag" },
+    { "from": "2027-05-14", "to": "2027-05-18", "name": "Pfingstferien" },
+    { "from": "2027-07-05", "to": "2027-08-14", "name": "Sommerferien" },
+    { "from": "2027-10-14", "to": "2027-10-23", "name": "Herbstferien" },
+    { "from": "2027-12-22", "to": "2028-01-04", "name": "Weihnachtsferien" }
+  ]
+}
