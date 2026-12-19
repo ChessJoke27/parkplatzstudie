@@ -30,6 +30,7 @@ export function startRound() {
     weather: { category: 'Unbekannt', source: 'auto', pending: true },
     startedAt
   });
+  r.reverse = !!d.settings.reverseDirection;
   d.activeRound = r;
   cursor = 0; undoStack = []; mode = 'card';
   app.saveNow();
@@ -61,7 +62,16 @@ function applyNight(r) {
   if (meta) meta.content = night ? '#050505' : '#f4f3ef';
 }
 
-function order() { return orderedPlaces(app.data).map(p => p.id); }
+function order(r) {
+  const ids = orderedPlaces(app.data).map(p => p.id);
+  return r?.reverse ? ids.reverse() : ids;
+}
+/** Text für die Laufrichtung, z. B. „P78 → P01“ */
+export function directionLabel(reverse) {
+  const ids = orderedPlaces(app.data).map(p => p.label);
+  if (!ids.length) return '';
+  return reverse ? `${ids[ids.length - 1]} → ${ids[0]}` : `${ids[0]} → ${ids[ids.length - 1]}`;
+}
 function nextMissing(ids, obs, from) {
   for (let k = 0; k < ids.length; k++) {
     const i = (from + k) % ids.length;
@@ -76,7 +86,7 @@ export function roundView() {
   if (!r) { go('start', true); return null; }
   app.roundActive = true;
   keepAwake(true);
-  const ids = order();
+  const ids = order(r);
   const placeMap = new Map(d.places.map(p => [p.id, p]));
   if (cursor >= ids.length || r.obs[ids[cursor]]) {
     const m = nextMissing(ids, r.obs, cursor < ids.length ? cursor : 0);
@@ -139,6 +149,18 @@ export function roundView() {
     if (!v) return;
     r.observer = v; d.settings.lastObserver = v; app.save(); draw();
   }
+  function flipDirection() {
+    const current = ids[cursor];
+    r.reverse = !r.reverse;
+    d.settings.reverseDirection = r.reverse;
+    r.updatedAt = isoBerlin();
+    app.save();
+    const newIds = order(r);
+    cursor = Math.max(0, newIds.indexOf(current));
+    toast('Richtung: ' + directionLabel(r.reverse));
+    go('rundgang', true);
+  }
+
   async function noteForCurrent() {
     const id = ids[cursor];
     const cur = r.obs[id]?.note || '';
@@ -165,7 +187,8 @@ export function roundView() {
       h('div', { class: 'meta' },
         h('button', { onclick: () => toast(`Start ${fmtTime(r.startedAt)} · ${r.calendar.weekday} · ${r.calendar.window}${r.calendar.holiday ? ' · ' + r.calendar.holiday : ''}${r.calendar.schoolHoliday ? ' · ' + r.calendar.schoolHoliday : ''}`) }, `${fmtTime(r.startedAt)} · ${r.calendar.window}`),
         h('button', { id: 'wchip', onclick: pickWeather }, w.pending ? 'Wetter …' : w.category + (w.tempC != null ? ` · ${Math.round(w.tempC)}°` : '')),
-        h('button', { onclick: pickObserver }, r.observer)),
+        h('button', { onclick: pickObserver }, r.observer),
+        h('button', { onclick: flipDirection, 'aria-label': 'Laufrichtung umkehren' }, (r.reverse ? '↓ ' : '↑ ') + directionLabel(r.reverse))),
       h('div', { class: 'count' }, `${doneCount()}/${ids.length}`));
   }
 
@@ -254,7 +277,7 @@ export function finalizeRound(complete, note) {
   const d = app.data;
   const r = d.activeRound;
   if (!r) return;
-  const ids = order();
+  const ids = order(d.activeRound);
   r.complete = complete && ids.every(id => r.obs[id]);
   r.endedAt = isoBerlin();
   if (note != null) r.note = note;
@@ -282,7 +305,7 @@ export function summaryView() {
   const r = d.activeRound;
   if (!r) { go('start', true); return null; }
   app.roundActive = true;
-  const ids = order();
+  const ids = order(d.activeRound);
   const c = roundCounts(r, ids);
   const mins = Math.max(1, Math.round((Date.now() - new Date(r.startedAt)) / 60000));
   const note = h('textarea', { placeholder: 'Notiz zum Rundgang (optional), z. B. Baustelle an der Einfahrt', value: r.note || '' });

@@ -5,7 +5,7 @@ import { orderedPlaces, placesByNumber } from '../model.js';
 import { selectRounds, overview, coverage, placeStats, roundCounts } from '../analysis.js';
 import { fetchCurrent, fetchHistoric, weatherText } from '../weather.js';
 import { WEEKDAYS } from '../calendar.js';
-import { startRound, finalizeRound } from './round.js';
+import { startRound, finalizeRound, directionLabel } from './round.js';
 
 let weatherCache = null, weatherAt = 0, backfillDone = false;
 
@@ -77,6 +77,11 @@ export function startView() {
       h('div', { class: 'sub' }, `${d.settings.lot.name} · ${ids.length} Plätze`))),
     arCard,
     ar ? null : h('button', { class: 'btn-start', onclick: startRound }, 'Rundgang starten', h('small', {}, wEl)),
+    ar ? null : h('div', { class: 'seg', role: 'group', 'aria-label': 'Laufrichtung' },
+      [false, true].map(rev => h('button', {
+        class: !!d.settings.reverseDirection === rev ? 'on' : '',
+        onclick: () => { d.settings.reverseDirection = rev; app.save(); go('start', true); }
+      }, (rev ? '↓ ' : '↑ ') + directionLabel(rev)))),
     ar ? h('div', { class: 'card tight small muted' }, wEl) : null,
     ...reminders,
     h('div', { class: 'kpis' },
