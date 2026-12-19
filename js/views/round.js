@@ -212,7 +212,6 @@ export function roundView() {
     });
     const small = h('div', { class: 'small-actions' },
       h('button', { class: 'g', onclick: () => record('G') }, h('span', { class: 'sym' }, '✕'), 'Gesperrt'),
-      h('button', { class: 'u', onclick: () => record('U') }, h('span', { class: 'sym' }, '?'), 'Unklar'),
       h('button', { onclick: undo }, h('span', { class: 'sym' }, '↶'), 'Zurück'),
       h('button', { onclick: noteForCurrent }, h('span', { class: 'sym' }, '✎'), 'Notiz'));
     return [label, big, small];
@@ -228,7 +227,7 @@ export function roundView() {
         class: `tile ${s ? 'st-' + s : 'st-none'}${ids[cursor] === p.id ? ' cur' : ''}${p.note ? ' has-note' : ''}`,
         onclick: async () => {
           const v = await choose(p.label + (p.note ? ` – ${p.note}` : ''), [
-            ['F', '✓ Frei'], ['B', '● Belegt'], ['G', '✕ Gesperrt'], ['U', '? Unklar'],
+            ['F', '✓ Frei'], ['B', '● Belegt'], ['G', '✕ Gesperrt'],
             ...(s ? [['clear', 'Eintrag entfernen']] : []), ['here', 'Hier im Karten-Modus weitermachen']
           ], s);
           if (!v) return;
@@ -245,7 +244,7 @@ export function roundView() {
       h('div', { style: { flex: '1', overflowY: 'auto', marginTop: '8px' } },
         h('div', { class: 'legend' },
           h('span', {}, h('i', { class: 'st-F' }), 'Frei'), h('span', {}, h('i', { class: 'st-B' }), 'Belegt'),
-          h('span', {}, h('i', { class: 'st-G' }), 'Gesperrt'), h('span', {}, h('i', { class: 'st-U' }), 'Unklar'),
+          h('span', {}, h('i', { class: 'st-G' }), 'Gesperrt'),
           h('span', {}, h('i', { class: 'st-none' }), 'offen')),
         grid),
       h('div', { class: 'btn-row', style: { marginTop: '10px' } },
@@ -315,7 +314,7 @@ export function summaryView() {
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: 'var(--belegt)' } }, c.B), h('div', { class: 'l' }, 'Belegt')),
       h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: 'var(--frei)' } }, c.F), h('div', { class: 'l' }, 'Frei')),
-      h('div', { class: 'kpi' }, h('div', { class: 'v' }, c.G + c.U), h('div', { class: 'l' }, `Gesperrt ${c.G} · Unklar ${c.U}`)),
+      h('div', { class: 'kpi' }, h('div', { class: 'v' }, c.G), h('div', { class: 'l' }, 'Gesperrt (Parkplatzsperre)')),
       h('div', { class: 'kpi' }, h('div', { class: 'v' }, fmtPct(c.occ)), h('div', { class: 'l' }, 'Auslastung'))),
     h('label', { class: 'field' }, h('span', {}, 'Notiz'), note),
     h('div', { class: 'btn-row' },

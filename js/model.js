@@ -7,10 +7,9 @@ export const SCHEMA_VERSION = 1;
 export const STATES = {
   B: { key: 'B', label: 'Belegt', short: 'B', sym: '●' },
   F: { key: 'F', label: 'Frei', short: 'F', sym: '✓' },
-  G: { key: 'G', label: 'Gesperrt', short: 'G', sym: '✕' },
-  U: { key: 'U', label: 'Unklar', short: 'U', sym: '?' }
+  G: { key: 'G', label: 'Gesperrt', short: 'G', sym: '✕' }
 };
-export const STATE_FROM_TEXT = { belegt: 'B', frei: 'F', gesperrt: 'G', unklar: 'U' };
+export const STATE_FROM_TEXT = { belegt: 'B', frei: 'F', gesperrt: 'G', unklar: 'G' };
 
 export const DEFAULT_THRESHOLDS = {
   minObs: 10, verySeldom: 0.2, seldom: 0.4, often: 0.75, almostAlways: 0.9,
@@ -62,7 +61,10 @@ export function migrate(data) {
   d.places = Array.isArray(d.places) && d.places.length ? d.places : def.places;
   d.rounds = Array.isArray(d.rounds) ? d.rounds : [];
   if (d.activeRound === undefined) d.activeRound = null;
-  // zukünftige Migrationen: if (d.schemaVersion < 2) { … }
+  // „Unklar“ gibt es nicht mehr: es bedeutete immer eine Parkplatzsperre -> „Gesperrt“
+  for (const r of [...d.rounds, d.activeRound].filter(Boolean)) {
+    for (const o of Object.values(r.obs || {})) if (o.s === 'U') o.s = 'G';
+  }
   d.schemaVersion = SCHEMA_VERSION;
   return d;
 }
@@ -98,11 +100,11 @@ export function liveRounds(data) {
 
 /** Zählung eines Rundgangs über die gegebenen Plätze */
 export function countRound(round, placeIds) {
-  const c = { B: 0, F: 0, G: 0, U: 0, missing: 0 };
+  const c = { B: 0, F: 0, G: 0, missing: 0 };
   for (const id of placeIds) {
     const o = round.obs[id];
     if (o && c[o.s] !== undefined) c[o.s]++; else c.missing++;
   }
-  c.occ = c.B + c.F > 0 ? c.B / (c.B + c.F) : null;
+  c.occ = c.B + c.F + c.G > 0 ? (c.B + c.G) / (c.B + c.F + c.G) : null;
   return c;
 }

@@ -21,7 +21,7 @@ export function historyView() {
           h('div', {}, h('strong', {}, `${r.calendar?.weekday?.slice(0, 2)}, ${fmtDate(r.startedAt)} · ${fmtTime(r.startedAt)}`),
             !r.complete ? h('span', { class: 'badge neutral', style: { marginLeft: '6px' } }, 'unvollständig') : null,
             r.source === 'import' ? h('span', { class: 'badge neutral', style: { marginLeft: '6px' } }, 'Excel') : null),
-          h('div', { class: 'small muted' }, `${r.calendar?.window} · ${r.weather?.category || 'Unbekannt'} · ${r.observer} · B ${c.B} / F ${c.F}${c.G ? ` / G ${c.G}` : ''}${c.U ? ` / U ${c.U}` : ''}`)),
+          h('div', { class: 'small muted' }, `${r.calendar?.window} · ${r.weather?.category || 'Unbekannt'} · ${r.observer} · B ${c.B} / F ${c.F}${c.G ? ` / G ${c.G}` : ''}`)),
         h('div', { class: 'num', style: { fontWeight: 650 } }, fmtPct(c.occ)),
         h('span', { class: 'chev' }, '›'));
     })) : h('div', { class: 'card empty' }, 'Noch keine Rundgänge.'));
@@ -61,7 +61,7 @@ export function roundDetailView(id) {
         class: `tile ${s ? 'st-' + s : 'st-none'}${r.obs[p.id]?.note ? ' has-note' : ''}`,
         onclick: async () => {
           const v = await choose(`${p.label}${r.obs[p.id]?.note ? ' – ' + r.obs[p.id].note : ''}`,
-            [['F', '✓ Frei'], ['B', '● Belegt'], ['G', '✕ Gesperrt'], ['U', '? Unklar'], ['clear', 'Leer lassen'], ['note', '✎ Notiz']], s);
+            [['F', '✓ Frei'], ['B', '● Belegt'], ['G', '✕ Gesperrt'], ['clear', 'Leer lassen'], ['note', '✎ Notiz']], s);
           if (!v) return;
           if (v === 'note') {
             const t = await askText(`Notiz zu ${p.label}`, { value: r.obs[p.id]?.note || '' });
@@ -81,7 +81,7 @@ export function roundDetailView(id) {
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: 'var(--belegt)' } }, c.B), h('div', { class: 'l' }, 'Belegt')),
       h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: 'var(--frei)' } }, c.F), h('div', { class: 'l' }, 'Frei')),
-      h('div', { class: 'kpi' }, h('div', { class: 'v' }, `${c.G} / ${c.U}`), h('div', { class: 'l' }, 'Gesperrt / Unklar')),
+      h('div', { class: 'kpi' }, h('div', { class: 'v' }, c.G), h('div', { class: 'l' }, 'Gesperrt')),
       h('div', { class: 'kpi' }, h('div', { class: 'v' }, fmtPct(c.occ)), h('div', { class: 'l' }, c.missing ? `Auslastung · ${c.missing} offen` : 'Auslastung'))),
     h('div', { class: 'list' },
       h('button', { class: 'list-item', onclick: editTime }, h('span', { class: 'grow' }, 'Datum & Uhrzeit'), h('span', { class: 'muted' }, `${fmtDate(r.startedAt)} ${fmtTime(r.startedAt)}`), h('span', { class: 'chev' }, '›')),

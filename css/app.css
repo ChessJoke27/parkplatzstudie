@@ -159,7 +159,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 .big .sym { font-size: 2.4rem; line-height: 1; }
 .big .frei { background: var(--frei); }
 .big .belegt { background: var(--belegt); }
-.small-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+.small-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
 .small-actions button { border: 0; border-radius: 14px; min-height: 56px; background: var(--surface-2); font-weight: 650; font-size: .92rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
 .small-actions button .sym { font-size: 1.1rem; }
 .small-actions .g { color: var(--gesperrt); }

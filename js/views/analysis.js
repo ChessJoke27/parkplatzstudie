@@ -1,13 +1,14 @@
 // Auswertung, Platz-Detail, Bericht
 import { h, clear, fmtPct, fmtDate, fmtTime, fmtNum, isoBerlin } from '../util.js';
+import { calendarInfo } from '../calendar.js';
 import { app, page, head, go, sheet, backBtn, askText, toast } from '../app.js';
 import { placesByNumber, STATES } from '../model.js';
-import { selectRounds, overview, placeStats, coverage, groupedOcc, timeline, VACANCY_LABEL } from '../analysis.js';
+import { selectRounds, overview, placeStats, coverage, groupedOcc, timeline, VACANCY_LABEL, parkingRanking, freeByTime, slotOf } from '../analysis.js';
 import { WINDOWS, WEEKDAYS, WEEKDAY_ORDER } from '../calendar.js';
 import { WEATHER_CATS } from '../weather.js';
 import { barChart, lineChart, hBars, heatmap, quoteColor } from '../charts.js';
 
-const TABS = [['uebersicht', 'Übersicht'], ['plaetze', 'Plätze'], ['leerstand', 'Leerstand'], ['abdeckung', 'Abdeckung'], ['zeit', 'Zeit & Wetter']];
+const TABS = [['parken', 'Parken'], ['uebersicht', 'Übersicht'], ['plaetze', 'Plätze'], ['leerstand', 'Leerstand'], ['abdeckung', 'Abdeckung'], ['zeit', 'Zeit & Wetter']];
 
 function compute() {
   const d = app.data;
@@ -57,7 +58,7 @@ export function analysisView() {
       body = h('div', { class: 'card empty' }, h('div', { class: 'big-ico' }, '📊'),
         nf ? 'Keine Rundgänge passen zu den Filtern.' : 'Noch keine abgeschlossenen Rundgänge. Starte einen Rundgang oder importiere die Excel-Tabelle in den Einstellungen.');
     } else {
-      body = ({ uebersicht, plaetze, leerstand, abdeckung, zeit }[app.analysisTab] || uebersicht)(c, render);
+      body = ({ parken, uebersicht, plaetze, leerstand, abdeckung, zeit }[app.analysisTab] || parken)(c, render);
     }
     root.appendChild(page('auswertung',
       head('Auswertung', `${c.rounds.length} Rundgänge${c.ov.first ? ` · ${fmtDate(c.ov.first)} – ${fmtDate(c.ov.last)}` : ''}`,
@@ -68,6 +69,57 @@ export function analysisView() {
   };
   render();
   return root;
+}
+
+// ---------------- Parken: wo und wann am sichersten? ----------------
+export function nowSlot() { return slotOf(calendarInfo(isoBerlin())); }
+
+function parken(c, rerender) {
+  const now = nowSlot();
+  const slot = app.parkSlot || now;
+  const isNow = !app.parkSlot;
+  const setSlot = s => { app.parkSlot = s.wd === now.wd && s.window === now.window ? null : s; rerender(); };
+  const ranking = parkingRanking(c.rounds, c.places, slot);
+  const top = ranking.filter(x => x.n).slice(0, 10);
+  const ft = freeByTime(c.rounds, c.ids);
+  let best = null;
+  for (const d of WEEKDAY_ORDER) for (const w of WINDOWS) { const x = ft[d][w]; if (x.mean != null && (!best || x.mean > best.mean)) best = { d, w, mean: x.mean, n: x.n }; }
+  const dayChips = h('div', { class: 'chips', style: { marginBottom: '8px' } },
+    h('button', { class: 'chip' + (isNow ? ' on' : ''), onclick: () => { app.parkSlot = null; rerender(); } }, 'Jetzt'),
+    WEEKDAY_ORDER.map(d => h('button', { class: 'chip' + (!isNow && slot.wd === d ? ' on' : ''), onclick: () => setSlot({ ...slot, wd: d, weekend: d === 0 || d === 6 }) }, WEEKDAYS[d].slice(0, 2))));
+  const winSeg = h('div', { class: 'seg' }, WINDOWS.map(w => h('button', { class: slot.window === w ? 'on' : '', onclick: () => setSlot({ ...slot, window: w }) }, w)));
+  const bestByType = (weekend, w) => parkingRanking(c.rounds, c.places, { wd: -1, window: w, weekend }).find(x => x.n);
+  return h('div', {},
+    dayChips, winSeg,
+    h('div', { class: 'card' },
+      h('h2', {}, `Am sichersten frei: ${WEEKDAYS[slot.wd]}, ${slot.window}${isNow ? ' (jetzt)' : ''}`),
+      h('p', { class: 'tiny muted', style: { margin: '0 0 8px' } }, 'Sortiert nach der vorsichtigen Schätzung: Mit 95 % Sicherheit ist der Platz zu dieser Zeit mindestens so oft frei. Gesperrte Plätze zählen als nicht nutzbar.'),
+      top.length ? h('div', {}, top.map((x, i) => h('button', { class: 'list-item', style: { padding: '10px 0' }, onclick: () => go('platz/' + x.id) },
+        h('strong', { class: 'num', style: { width: '22px', color: 'var(--ink-3)' } }, i + 1),
+        h('strong', { style: { width: '44px' } }, x.label),
+        h('div', { class: 'grow' },
+          h('div', { class: 'small num' }, `frei in ${x.F} von ${x.n} (${fmtPct(x.free)})`),
+          x.level !== 'exact' ? h('div', { class: 'tiny muted' }, 'Grundlage: ' + ({ daytype: `${slot.weekend ? 'Wochenenden' : 'Werktage'}, ${slot.window}`, window: `alle Tage, ${slot.window}`, all: 'alle Rundgänge' }[x.level])) : null),
+        h('span', { class: 'num', style: { fontWeight: 700, color: 'var(--frei)' } }, '≥ ' + fmtPct(x.lower))))) : h('p', { class: 'muted' }, 'Noch keine Daten.')),
+    h('div', { class: 'card' },
+      h('h2', {}, 'Wann ist am meisten frei?'),
+      h('p', { class: 'tiny muted', style: { margin: '0 0 8px' } }, 'Durchschnittlich freie Plätze je Wochentag und Tageszeit. Leer = noch kein Rundgang.'),
+      heatmap(WEEKDAY_ORDER.map(d => WEEKDAYS[d].slice(0, 2)), WINDOWS, (ri, ci) => {
+        const x = ft[WEEKDAY_ORDER[ri]][WINDOWS[ci]];
+        if (x.mean == null) return { text: '–', bg: 'var(--surface-2)' };
+        const share = x.mean / Math.max(1, c.ids.length);
+        return { text: fmtNum(x.mean, 0), bg: `color-mix(in srgb, var(--frei) ${15 + Math.round(share * 70)}%, var(--surface))` };
+      }),
+      best ? h('p', { class: 'small', style: { margin: '10px 0 0' } }, 'Bisher am meisten frei: ', h('strong', {}, `${WEEKDAYS[best.d]}, ${best.w}`), ` – im Schnitt ${fmtNum(best.mean, 0)} von ${c.ids.length} Plätzen (${best.n} Rundg${best.n === 1 ? 'ang' : 'änge'}).`) : null),
+    h('div', { class: 'card' },
+      h('h2', {}, 'Bester Platz je Tageszeit'),
+      h('div', { class: 'table-wrap', style: { boxShadow: 'none', margin: 0 } }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Werktag'), h('th', {}, 'Wochenende'))),
+        h('tbody', {}, WINDOWS.map(w => h('tr', {}, h('td', {}, w), [false, true].map(we => {
+          const x = bestByType(we, w);
+          return h('td', { onclick: () => x && go('platz/' + x.id) }, x ? `${x.label} · ≥ ${fmtPct(x.lower)}` : '–');
+        })))))),
+      h('p', { class: 'tiny muted' }, 'Wert = vorsichtige Untergrenze, wie oft der Platz zu dieser Zeit frei war.')));
 }
 
 function uebersicht(c) {
@@ -103,7 +155,6 @@ function plaetze(c, rerender) {
     ['B', 'Belegt', s => s.B, s => s.B],
     ['F', 'Frei', s => s.F, s => s.F],
     ['G', 'Gesp.', s => s.G, s => s.G],
-    ['U', 'Unkl.', s => s.U, s => s.U],
     ['quote', 'Quote', s => s.quote ?? -1, s => fmtPct(s.quote)],
     ['ci', '95 %-Intervall', s => s.ci[1] ?? 2, s => s.ci[0] == null ? '–' : `${Math.round(s.ci[0] * 100)}–${Math.round(s.ci[1] * 100)} %`],
     ...WINDOWS.map(w => [w, w, s => s.windowQuote[w] ?? -1, s => fmtPct(s.windowQuote[w])])
@@ -119,7 +170,7 @@ function plaetze(c, rerender) {
         class: sortKey === k ? 'sorted' : '', onclick: () => { if (sortKey === k) sortDir *= -1; else { sortKey = k; sortDir = 1; } rerender(); }
       }, l + (sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : ''))))),
       h('tbody', {}, rows.map(s => h('tr', { onclick: () => go('platz/' + s.id) }, cols.map(([, , , f]) => h('td', {}, f(s)))))))),
-    h('p', { class: 'tiny muted' }, 'n = auswertbare Beobachtungen (Belegt + Frei). Quote = Belegt / n. Gesperrt und Unklar zählen nicht. Das 95-%-Intervall zeigt, wie genau die Quote bei der vorhandenen Datenmenge ist. Spaltenkopf antippen zum Sortieren.'));
+    h('p', { class: 'tiny muted' }, 'n = Beobachtungen. Quote = (Belegt + Gesperrt) / n, also wie oft man dort nicht parken konnte. Das 95-%-Intervall zeigt, wie genau die Quote bei der vorhandenen Datenmenge ist. Spaltenkopf antippen zum Sortieren.'));
 }
 
 function leerstand(c) {
@@ -217,7 +268,7 @@ export function placeView(id) {
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: quoteColor(s.quote) } }, fmtPct(s.quote)), h('div', { class: 'l' }, 'Belegungsquote')),
       h('div', { class: 'kpi' }, h('div', { class: 'v' }, s.ci[0] == null ? '–' : `${Math.round(s.ci[0] * 100)}–${Math.round(s.ci[1] * 100)} %`), h('div', { class: 'l' }, '95-%-Intervall')),
-      h('div', { class: 'kpi' }, h('div', { class: 'v' }, s.n), h('div', { class: 'l' }, `auswertbar (Gesp. ${s.G}, Unkl. ${s.U})`)),
+      h('div', { class: 'kpi' }, h('div', { class: 'v' }, s.n), h('div', { class: 'l' }, `Beobachtungen (davon gesperrt ${s.G})`)),
       h('div', { class: 'kpi' }, h('div', { class: 'v small', style: { fontSize: '1.05rem' } }, s.bewertung), h('div', { class: 'l' }, 'Bewertung'))),
     s.vacancy ? h('div', { class: 'card', style: { borderLeft: '4px solid var(--frei)' } }, vacBadge(s.vacancy)) : null,
     h('div', { class: 'card' },
@@ -233,7 +284,7 @@ export function placeView(id) {
         return h('i', { class: st ? 'st-' + st : 'st-none', title: `${fmtDate(r.startedAt)} ${fmtTime(r.startedAt)}: ${st ? STATES[st].label : '–'}` });
       })),
       h('div', { class: 'legend' }, h('span', {}, h('i', { class: 'st-F' }), 'Frei'), h('span', {}, h('i', { class: 'st-B' }), 'Belegt'),
-        h('span', {}, h('i', { class: 'st-G' }), 'Gesperrt'), h('span', {}, h('i', { class: 'st-U' }), 'Unklar')),
+        h('span', {}, h('i', { class: 'st-G' }), 'Gesperrt')),
       h('div', { class: 'tiny muted' }, 'Ältester links, neuester rechts.')),
     h('div', { class: 'card' }, h('h2', {}, 'Nach Zeitfenster'),
       hBars(WINDOWS.map(w => ({ label: w, value: s.windowQuote[w], n: s.byWindow[w].B + s.byWindow[w].F })))),
@@ -270,7 +321,7 @@ export function reportView() {
       h('h1', {}, `Beobachtung der Stellplatz-Belegung – ${c.d.settings.lot.name}`),
       h('div', { class: 'fine' }, `Erstellt am ${fmtDate(isoBerlin())}`),
       h('h2', {}, 'Grundlage'),
-      h('p', {}, `Zwischen ${fmtDate(c.ov.first)} und ${fmtDate(c.ov.last)} wurden ${c.rounds.length} vollständige Rundgänge durchgeführt. Bei jedem Rundgang wurde für alle ${c.ids.length} Stellplätze festgehalten, ob sie belegt oder frei waren (zusätzlich „gesperrt“ oder „unklar“; diese Fälle gehen nicht in die Quoten ein). Datum, Uhrzeit und Wetter wurden automatisch erfasst. Die mittlere Auslastung aller Plätze lag bei ${fmtPct(c.ov.meanOcc, 1)}.`),
+      h('p', {}, `Zwischen ${fmtDate(c.ov.first)} und ${fmtDate(c.ov.last)} wurden ${c.rounds.length} vollständige Rundgänge durchgeführt. Bei jedem Rundgang wurde für alle ${c.ids.length} Stellplätze festgehalten, ob sie frei, belegt oder gesperrt (Parkplatzsperre aufgestellt) waren. Belegt und gesperrt gelten als nicht nutzbar. Datum, Uhrzeit und Wetter wurden automatisch erfasst. Die mittlere Auslastung aller Plätze lag bei ${fmtPct(c.ov.meanOcc, 1)}.`),
       h('h2', {}, 'Verteilung der Rundgänge'),
       h('table', { class: 'cov' },
         h('thead', {}, h('tr', {}, h('th', {}, ''), WINDOWS.map(w => h('th', {}, w)))),
@@ -286,7 +337,7 @@ export function reportView() {
           h('td', {}, VACANCY_LABEL[s.vacancy] || s.bewertung),
           withNotes ? h('td', {}, s.note) : null))))) : h('p', {}, 'Keine Plätze ausgewählt.'),
       h('h2', {}, 'Methode'),
-      h('p', { class: 'fine' }, `Belegungsquote = belegt / (belegt + frei). Die Obergrenze gibt an, unter welchem Wert die tatsächliche Belegungsquote mit 95 % Sicherheit liegt (Wilson-Intervall). „Leerstand belegt“ heißt: Der Platz war zuletzt ohne Unterbrechung frei, über mindestens ${t.vacancyDays} Tage und ${t.vacancyRounds} Rundgänge, verteilt auf alle Tageszeiten sowie Werktage und Wochenende, ohne Beobachtungslücke über ${t.vacancyMaxGap} Tage. „Leerstand-Verdacht“ heißt: mindestens ${t.minObs} Beobachtungen und eine Obergrenze unter ${Math.round(t.suspectUpper * 100)} %.`),
+      h('p', { class: 'fine' }, `Belegungsquote = (belegt + gesperrt) / alle Beobachtungen. Die Obergrenze gibt an, unter welchem Wert die tatsächliche Belegungsquote mit 95 % Sicherheit liegt (Wilson-Intervall). „Leerstand belegt“ heißt: Der Platz war zuletzt ohne Unterbrechung frei, über mindestens ${t.vacancyDays} Tage und ${t.vacancyRounds} Rundgänge, verteilt auf alle Tageszeiten sowie Werktage und Wochenende, ohne Beobachtungslücke über ${t.vacancyMaxGap} Tage. „Leerstand-Verdacht“ heißt: mindestens ${t.minObs} Beobachtungen und eine Obergrenze unter ${Math.round(t.suspectUpper * 100)} %.`),
       h('p', { class: 'fine' }, 'Hinweis: Dieser Bericht dokumentiert beobachtete Belegung, nicht automatisch die rechtliche Ungültigkeit einer Parkerlaubnis. Für einen formalen Antrag gelten die Kriterien von Vermieter oder Vergabestelle. Es wurden keine Kennzeichen oder Personen erfasst.')));
   };
 

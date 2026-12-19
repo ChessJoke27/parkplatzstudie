@@ -2,7 +2,8 @@
 import { h, fmtPct, relTime, fmtTime, fmtDate, DAY_MS, isoBerlin } from '../util.js';
 import { app, page, go, confirmBox, toast } from '../app.js';
 import { orderedPlaces, placesByNumber } from '../model.js';
-import { selectRounds, overview, coverage, placeStats, roundCounts } from '../analysis.js';
+import { selectRounds, overview, coverage, placeStats, roundCounts, parkingRanking, slotOf } from '../analysis.js';
+import { calendarInfo } from '../calendar.js';
 import { fetchCurrent, fetchHistoric, weatherText } from '../weather.js';
 import { WEEKDAYS } from '../calendar.js';
 import { startRound, finalizeRound, directionLabel } from './round.js';
@@ -83,6 +84,14 @@ export function startView() {
         onclick: () => { d.settings.reverseDirection = rev; app.save(); go('start', true); }
       }, (rev ? '↓ ' : '↑ ') + directionLabel(rev)))),
     ar ? h('div', { class: 'card tight small muted' }, wEl) : null,
+    rounds.length ? (() => {
+      const now = slotOf(calendarInfo(isoBerlin(), d.settings.lot.bundesland));
+      const top = parkingRanking(rounds, placesByNumber(d), now).filter(x => x.n).slice(0, 3);
+      return h('button', { class: 'card list-item', style: { display: 'block' }, onclick: () => { app.analysisTab = 'parken'; app.parkSlot = null; go('auswertung'); } },
+        h('div', { class: 'small muted' }, `Jetzt am sichersten frei (${WEEKDAYS[now.wd]}, ${now.window})`),
+        h('div', { class: 'row', style: { gap: '14px', marginTop: '4px' } }, top.map(x => h('span', {},
+          h('strong', {}, x.label), h('span', { class: 'small muted num' }, ` ≥ ${fmtPct(x.lower)}`)))));
+    })() : null,
     ...reminders,
     h('div', { class: 'kpis' },
       h('div', { class: 'kpi' }, h('div', { class: 'v' }, ov.count), h('div', { class: 'l' }, 'Rundgänge')),

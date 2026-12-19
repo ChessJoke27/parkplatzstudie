@@ -112,12 +112,12 @@ export function erfassungRows(data, rounds) {
   const places = placesByNumber(data, true);
   const ids = places.map(p => p.id);
   const head = ['Stichprobe', 'Datum', 'Uhrzeit', 'Wochentag', 'Zeitfenster', 'Beobachter', 'Wetter',
-    'Belegt gesamt', 'Frei gesamt', 'Gesperrt', 'Unklar', 'Auslastung', 'Vollständig', 'Notiz', ...ids,
+    'Belegt gesamt', 'Frei gesamt', 'Gesperrt', 'Auslastung', 'Vollständig', 'Notiz', ...ids,
     'Temperatur °C', 'Niederschlag mm', 'Böen km/h', 'Wetterquelle', 'Feiertag', 'Schulferien', 'Ende'];
   const body = rounds.map((r, i) => {
     const c = roundCounts(r, ids.filter(id => places.find(p => p.id === id).active));
     return [i + 1, dateCell(r.startedAt), timeCell(r.startedAt), r.calendar?.weekday, r.calendar?.window, r.observer,
-      r.weather?.category || 'Unbekannt', c.B, c.F, c.G, c.U, pct(c.occ), r.complete ? 'ja' : 'nein', r.note || null,
+      r.weather?.category || 'Unbekannt', c.B, c.F, c.G, pct(c.occ), r.complete ? 'ja' : 'nein', r.note || null,
       ...ids.map(id => STATES[r.obs[id]?.s]?.label || null),
       r.weather?.tempC ?? null, r.weather?.precipMm ?? null, r.weather?.gustKmh ?? null, r.weather?.source || null,
       r.calendar?.holiday || null, r.calendar?.schoolHoliday || null, r.endedAt ? timeCell(r.endedAt) : null];
@@ -144,10 +144,10 @@ export function exportExcel(data, opts = {}) {
   const ausw = {
     name: 'Auswertung', freeze: { row: 3, col: 1 },
     rows: [[{ v: 'Auswertung je Parkplatz', s: ST.title }],
-      ['Grundlage: ' + rounds.length + ' vollständige Rundgänge. Quoten = Belegt / (Belegt + Frei). Gesperrt und Unklar zählen nicht.'],
-      ['Parkplatz', 'Beobachtungen', 'Auswertbar', 'Belegt', 'Frei', 'Gesperrt', 'Unklar', 'Belegungsquote', 'Freiquote',
+      ['Grundlage: ' + rounds.length + ' vollständige Rundgänge. Belegungsquote = (Belegt + Gesperrt) / Beobachtungen, also der Anteil, in dem man dort nicht parken konnte.'],
+      ['Parkplatz', 'Beobachtungen', 'Belegt', 'Frei', 'Gesperrt', 'Belegungsquote', 'Freiquote',
         ...WINDOWS, '95-%-Intervall von', 'bis'].map(B),
-      ...stats.map(s => [s.label, s.obs, s.n, s.B, s.F, s.G, s.U, pct(s.quote), pct(s.freeQuote),
+      ...stats.map(s => [s.label, s.n, s.B, s.F, s.G, pct(s.quote), pct(s.freeQuote),
         ...WINDOWS.map(w => pct(s.windowQuote[w])), pct(s.ci[0]), pct(s.ci[1])])]
   };
   const dash = {
@@ -160,7 +160,7 @@ export function exportExcel(data, opts = {}) {
       ['Letzte Stichprobe', ov.last ? dateCell(ov.last) : null],
       ['Mittlere Auslastung', pct(ov.meanOcc)],
       [],
-      ['Parkplatz', 'Auswertbar', '', 'Belegungsquote', 'Bewertung', 'Leerstand', 'Notiz'].map(B),
+      ['Parkplatz', 'Beobachtungen', '', 'Belegungsquote', 'Bewertung', 'Leerstand', 'Notiz'].map(B),
       ...stats.map(s => [s.label, s.n, null, pct(s.quote), s.bewertung, VACANCY_LABEL[s.vacancy] || '', opts.withNotes === false ? '' : s.note])]
   };
   const leer = {

@@ -8,7 +8,8 @@ export const app = {
   routes: {},
   current: null,
   filters: {},          // Auswertungsfilter
-  analysisTab: 'uebersicht',
+  analysisTab: 'parken',
+  parkSlot: null,
   get data() { return session.data; },
   save, saveNow,
   roundActive: false

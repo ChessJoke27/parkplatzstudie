@@ -46,14 +46,18 @@ export function selectRounds(rounds, { includeIncomplete = false, filters = {} }
   }).sort(byTime);
 }
 
-/** Zählung eines Rundgangs (≙ Excel-Spalten H–K) */
+/** Zustand normalisieren: früheres „Unklar“ bedeutete „Gesperrt“ (Parkplatzsperre) */
+export const stateOf = (round, id) => { const s = round.obs[id]?.s; return s === 'U' ? 'G' : s; };
+
+/** Zählung eines Rundgangs. Auslastung = nicht nutzbare Plätze (belegt oder gesperrt) / alle erfassten */
 export function roundCounts(round, placeIds) {
-  const c = { B: 0, F: 0, G: 0, U: 0, missing: 0 };
+  const c = { B: 0, F: 0, G: 0, missing: 0 };
   for (const id of placeIds) {
-    const s = round.obs[id]?.s;
+    const s = stateOf(round, id);
     if (s && c[s] !== undefined) c[s]++; else c.missing++;
   }
-  c.occ = c.B + c.F ? c.B / (c.B + c.F) : null;
+  const n = c.B + c.F + c.G;
+  c.occ = n ? (c.B + c.G) / n : null;
   return c;
 }
 
@@ -78,7 +82,7 @@ export function freeStreaks(rounds, placeId) {
   };
   let lastInformative = null;
   for (const r of rounds) {
-    const s = r.obs[placeId]?.s;
+    const s = stateOf(r, placeId);
     if (s === 'F') {
       if (!cur) cur = { rounds: 0, first: r.startedAt, last: r.startedAt, days: 0, maxGap: 0, windows: {}, weekend: 0, weekday: 0 };
       else cur.maxGap = Math.max(cur.maxGap, (new Date(r.startedAt) - new Date(cur.last)) / DAY_MS);
@@ -89,10 +93,10 @@ export function freeStreaks(rounds, placeId) {
       if (w) cur.windows[w] = (cur.windows[w] || 0) + 1;
       if (r.calendar?.weekend) cur.weekend++; else cur.weekday++;
       lastInformative = 'F';
-    } else if (s === 'B') {
-      close(); cur = null; lastInformative = 'B';
+    } else if (s === 'B' || s === 'G') {
+      close(); cur = null; lastInformative = s;
     }
-    // G, U, fehlend: unterbrechen nicht, zählen nicht
+    // fehlend: unterbricht nicht
   }
   close();
   return { current: lastInformative === 'F' ? cur : null, longest };
@@ -115,24 +119,23 @@ export const VACANCY_LABEL = { belegt: 'Leerstand belegt', verdacht: 'Leerstand-
 export function placeStats(rounds, places, t) {
   return places.map(p => {
     const st = {
-      id: p.id, label: p.label, note: p.note || '', B: 0, F: 0, G: 0, U: 0,
+      id: p.id, label: p.label, note: p.note || '', B: 0, F: 0, G: 0,
       byWindow: Object.fromEntries(WINDOWS.map(w => [w, { B: 0, F: 0 }])),
       byWeekday: Object.fromEntries(WEEKDAY_ORDER.map(d => [d, { B: 0, F: 0 }]))
     };
     for (const r of rounds) {
-      const s = r.obs[p.id]?.s;
-      if (!s) continue;
+      const s = stateOf(r, p.id);
+      if (!s || st[s] === undefined) continue;
       st[s]++;
-      if (s === 'B' || s === 'F') {
-        const w = r.calendar?.window;
-        if (w && st.byWindow[w]) st.byWindow[w][s]++;
-        const d = r.calendar?.wd ?? new Date(r.startedAt).getDay();
-        if (st.byWeekday[d]) st.byWeekday[d][s]++;
-      }
+      const k = s === 'F' ? 'F' : 'B'; // belegt oder gesperrt = nicht nutzbar
+      const w = r.calendar?.window;
+      if (w && st.byWindow[w]) st.byWindow[w][k]++;
+      const d = r.calendar?.wd ?? new Date(r.startedAt).getDay();
+      if (st.byWeekday[d]) st.byWeekday[d][k]++;
     }
-    st.obs = st.B + st.F + st.G + st.U;
-    st.n = st.B + st.F;
-    st.quote = st.n ? st.B / st.n : null;
+    st.n = st.obs = st.B + st.F + st.G;
+    st.blocked = st.B + st.G;
+    st.quote = st.n ? st.blocked / st.n : null;
     st.freeQuote = st.n ? st.F / st.n : null;
     st.windowQuote = Object.fromEntries(WINDOWS.map(w => {
       const x = st.byWindow[w]; const n = x.B + x.F;
@@ -142,7 +145,8 @@ export function placeStats(rounds, places, t) {
       const x = st.byWeekday[d]; const n = x.B + x.F;
       return [d, n ? x.B / n : null];
     }));
-    st.ci = wilson(st.B, st.n);
+    st.ci = wilson(st.blocked, st.n);
+    st.freeCi = wilson(st.F, st.n);
     st.bewertung = bewertung(st.n, st.quote, t);
     st.streak = freeStreaks(rounds, p.id);
     st.vacancy = vacancyStatus(st, t);
@@ -186,4 +190,52 @@ export function groupedOcc(rounds, placeIds, keyFn) {
 
 export function timeline(rounds, placeIds) {
   return rounds.map(r => ({ t: r.startedAt, occ: roundCounts(r, placeIds).occ, id: r.id }));
+}
+
+// ---------------- Wo und wann am sichersten parken? ----------------
+
+/** Zeitfenster eines Zeitpunkts als Slot {wd, window, weekend} */
+export function slotOf(cal) { return { wd: cal.wd, window: cal.window, weekend: !!cal.weekend }; }
+
+const LEVELS = [
+  ['exact', 'gleicher Wochentag, gleiches Zeitfenster', (r, s) => r.calendar?.wd === s.wd && r.calendar?.window === s.window],
+  ['daytype', 'gleiche Tagesart, gleiches Zeitfenster', (r, s) => !!r.calendar?.weekend === s.weekend && r.calendar?.window === s.window],
+  ['window', 'gleiches Zeitfenster, alle Tage', (r, s) => r.calendar?.window === s.window],
+  ['all', 'alle Rundgänge', () => true]
+];
+
+/**
+ * Rangliste der Plätze nach Wahrscheinlichkeit, frei zu sein, für einen Slot.
+ * Sortiert nach der vorsichtigen Untergrenze (95 %) der Frei-Quote.
+ * Je Platz wird die genaueste Ebene mit mindestens minN Beobachtungen verwendet.
+ */
+export function parkingRanking(rounds, places, slot, minN = 3) {
+  const list = places.map(p => {
+    for (const [key, label, match] of LEVELS) {
+      let F = 0, n = 0;
+      for (const r of rounds) {
+        if (!match(r, slot)) continue;
+        const s = stateOf(r, p.id);
+        if (!s) continue;
+        n++; if (s === 'F') F++;
+      }
+      if (n >= minN || key === 'all') {
+        return { id: p.id, label: p.label, note: p.note || '', F, n, free: n ? F / n : null, lower: n ? wilson(F, n)[0] : null, level: key, levelLabel: label };
+      }
+    }
+  });
+  return list.sort((a, b) => (b.lower ?? -1) - (a.lower ?? -1) || (b.free ?? -1) - (a.free ?? -1) || b.n - a.n);
+}
+
+/** Mittlere Zahl freier Plätze je Wochentag × Zeitfenster */
+export function freeByTime(rounds, placeIds) {
+  const m = {};
+  for (const d of WEEKDAY_ORDER) m[d] = Object.fromEntries(WINDOWS.map(w => [w, { sum: 0, n: 0 }]));
+  for (const r of rounds) {
+    const d = r.calendar?.wd, w = r.calendar?.window;
+    if (!m[d] || !w) continue;
+    m[d][w].sum += roundCounts(r, placeIds).F; m[d][w].n++;
+  }
+  for (const d of WEEKDAY_ORDER) for (const w of WINDOWS) { const x = m[d][w]; x.mean = x.n ? x.sum / x.n : null; }
+  return m;
 }

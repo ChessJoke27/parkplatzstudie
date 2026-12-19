@@ -332,7 +332,7 @@ export function helpView() {
   const rules = [
     ['Pro Rundgang alle Plätze erfassen.', 'Sonst entsteht eine Auswahlverzerrung zugunsten auffälliger Plätze. Unvollständige Rundgänge zählen standardmäßig nicht.'],
     ['Datum, Uhrzeit, Wochentag, Zeitfenster und Wetter setzt die App selbst.', 'So lassen sich Tageszeiten, Wochentage und Wetter getrennt vergleichen.'],
-    ['Belegt, Frei, Gesperrt oder Unklar wählen.', 'Unsichere Fälle werden nicht fälschlich als frei gezählt. Gesperrt und Unklar gehen nicht in die Quoten ein.'],
+    ['Belegt, Frei oder Gesperrt wählen.', 'Gesperrt heißt: Parkplatzsperre aufgestellt, also kein Auto, aber man kann dort nicht parken. Für die Auswertung zählt Gesperrt deshalb wie belegt (nicht nutzbar).'],
     ['Möglichst wechselnde Uhrzeiten nutzen: morgens, tagsüber, abends und nachts.', 'Messungen zu nur einer Uhrzeit verzerren die tatsächliche Nutzung. Die App zeigt die größte Lücke auf dem Startbildschirm.'],
     ['Auch Wochenenden, Ferien und typische Arbeitstage erfassen.', 'Die Nutzung kann stark vom Wochentag und von Ferienzeiten abhängen.'],
     ['Vor Schlussfolgerungen genug Rundgänge sammeln.', 'Bei 0 von 11 belegt liegt die wahre Quote nur mit 95 % Sicherheit unter 26 %. Erst bei 0 von 30 liegt die Grenze bei etwa 11 %.'],

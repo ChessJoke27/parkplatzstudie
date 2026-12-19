@@ -4,8 +4,8 @@ import { readFileSync, existsSync } from 'node:fs';
 
 import { zeitfenster, holidays, calendarInfo, easterSunday } from '../js/calendar.js';
 import { classify } from '../js/weather.js';
-import { wilson, bewertung, placeStats, selectRounds, overview, freeStreaks, vacancyStatus, coverage } from '../js/analysis.js';
-import { DEFAULT_THRESHOLDS, defaultData, placesByNumber } from '../js/model.js';
+import { wilson, bewertung, placeStats, selectRounds, overview, freeStreaks, vacancyStatus, coverage, parkingRanking, roundCounts } from '../js/analysis.js';
+import { DEFAULT_THRESHOLDS, defaultData, placesByNumber, migrate } from '../js/model.js';
 import { generateDEK, createVaultMeta, unlockWithPassphrase, encryptJSON, decryptJSON, changePassphrase } from '../js/crypto.js';
 import { writeXlsx, readXlsx, colName, colIndex } from '../js/xlsx.js';
 import { importExcel, exportExcel, exportCSV } from '../js/io.js';
@@ -83,13 +83,20 @@ function synthRounds(n, stateFn, stepHours = 31) {
 }
 
 test('Freistrecken und Leerstand', () => {
-  const rounds = synthRounds(30, i => (i < 5 ? 'B' : i === 10 ? 'G' : 'F'));
+  const rounds = synthRounds(30, i => (i < 5 ? 'B' : 'F'));
   const s = freeStreaks(rounds, 'P01');
-  assert.equal(s.current.rounds, 24);
+  assert.equal(s.current.rounds, 25);
   assert.ok(s.current.days > 28);
   const st = placeStats(rounds, [{ id: 'P01', label: 'P01' }], DEFAULT_THRESHOLDS)[0];
-  assert.equal(st.G, 1); assert.equal(st.n, 29);
+  assert.equal(st.n, 30);
   assert.equal(st.vacancy, 'belegt');
+  // Gesperrt (Parkplatzsperre) zählt als nicht nutzbar und unterbricht die Freistrecke
+  const rg = synthRounds(10, i => (i === 9 ? 'G' : 'F'));
+  assert.equal(freeStreaks(rg, 'P01').current, null);
+  const sgp = placeStats(rg, [{ id: 'P01', label: 'P01' }], DEFAULT_THRESHOLDS)[0];
+  assert.equal(sgp.quote, 0.1); assert.equal(sgp.G, 1);
+  const allG = placeStats(synthRounds(11, () => 'G'), [{ id: 'P01', label: 'P01' }], DEFAULT_THRESHOLDS)[0];
+  assert.equal(allG.quote, 1); assert.equal(allG.bewertung, 'nahezu dauerbelegt');
   const r2 = synthRounds(12, i => (i === 11 ? 'B' : 'F'));
   assert.equal(freeStreaks(r2, 'P01').current, null);
   assert.equal(freeStreaks(r2, 'P01').longest.rounds, 11);
@@ -126,6 +133,27 @@ test('xlsx schreiben und lesen', async () => {
   assert.equal(r.Test[1][2], true);
 });
 
+test('Unklar wird zu Gesperrt', () => {
+  const d = defaultData();
+  d.rounds = [{ id: 'a', startedAt: '2026-07-16T19:30:00+02:00', obs: { P01: { s: 'U' }, P02: { s: 'F' } } }];
+  migrate(d);
+  assert.equal(d.rounds[0].obs.P01.s, 'G');
+  const c = roundCounts(d.rounds[0], ['P01', 'P02']);
+  assert.equal(c.G, 1); assert.equal(c.occ, 0.5);
+});
+
+test('Parken: Rangliste nach Zeitfenster', () => {
+  const rounds = synthRounds(40, i => 'F');
+  for (const r of rounds) r.obs.P02 = { s: r.calendar.window === 'Abend' ? 'F' : 'B' };
+  const slot = { wd: 1, window: 'Abend', weekend: false };
+  const rk = parkingRanking(rounds, [{ id: 'P01', label: 'P01' }, { id: 'P02', label: 'P02' }], slot);
+  assert.equal(rk[0].id, 'P01');
+  const p2 = rk.find(x => x.id === 'P02');
+  assert.equal(p2.free, 1);
+  const rkM = parkingRanking(rounds, [{ id: 'P02', label: 'P02' }], { wd: 1, window: 'Morgen', weekend: false });
+  assert.equal(rkM[0].free, 0);
+});
+
 test('Sync-Zusammenführung', () => {
   const a = defaultData(), b = defaultData();
   a.rounds = [{ id: 'x', updatedAt: '2026-01-01T10:00:00+01:00', note: 'alt' }, { id: 'y', updatedAt: '2026-01-01T10:00:00+01:00' }];
@@ -151,22 +179,24 @@ test('Referenz: Import der bisherigen Excel-Datei', { skip: !REF || !existsSync(
   for (const r of rounds) for (const id of ids) sum[r.obs[id].s]++;
   assert.deepEqual(sum, { B: 455, F: 373, G: 30, U: 0 });
   const ov = overview(rounds, ids);
-  assert.ok(Math.abs(ov.meanOcc - 0.54934) < 0.0001, String(ov.meanOcc));
+  const expOcc = rounds.map(r => { let b = 0, n = 0; for (const id of ids) { const x = r.obs[id].s; n++; if (x !== 'F') b++; } return b / n; });
+  assert.ok(Math.abs(ov.meanOcc - expOcc.reduce((a, b) => a + b, 0) / expOcc.length) < 1e-9, String(ov.meanOcc));
   const stats = placeStats(rounds, places, DEFAULT_THRESHOLDS);
-  const zero = stats.filter(s => s.n >= 10 && s.B === 0).map(s => s.id);
+  const zero = stats.filter(s => s.n >= 10 && s.blocked === 0).map(s => s.id);
   assert.deepEqual(zero, ['P11', 'P12', 'P19', 'P26', 'P32', 'P36', 'P47', 'P55', 'P64', 'P73']);
   for (const s of stats.filter(s => zero.includes(s.id))) assert.ok(Math.abs(s.ci[1] - 0.2588) < 0.001);
-  // Belegungsquoten gegen die in Excel berechneten Werte (Blatt Auswertung, Spalte F)
+  // Plätze ohne Sperre: Quote identisch mit Excel (Blatt Auswertung, Spalte F)
   const sheets = await readXlsx(buf);
   const aw = sheets['Auswertung'];
   for (let r = 3; r < 81; r++) {
     const id = 'P' + String(aw[r][0]).padStart(2, '0');
     const excelQ = aw[r][5];
     const st = stats.find(s => s.id === id);
-    if (typeof excelQ === 'number') assert.ok(Math.abs(excelQ - st.quote) < 1e-9, id);
+    if (typeof excelQ === 'number' && st.G === 0) assert.ok(Math.abs(excelQ - st.quote) < 1e-9, id);
   }
-  const few = stats.filter(s => s.bewertung === 'Zu wenig Daten').map(s => s.id);
-  assert.deepEqual(few, ['P21', 'P40', 'P41', 'P50']);
+  // keine „Zu wenig Daten“ mehr: Gesperrt ist eine Aussage (nicht nutzbar)
+  assert.deepEqual(stats.filter(s => s.bewertung === 'Zu wenig Daten').map(s => s.id), []);
+  assert.equal(stats.find(s => s.id === 'P40').quote, 1);
   assert.equal(data.places.find(p => p.id === 'P10').note, 'Gehört Minal');
   // erneuter Import erkennt Duplikate
   const rep2 = await importExcel(buf, data, []);
