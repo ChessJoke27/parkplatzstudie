@@ -86,11 +86,12 @@ export function startView() {
     ar ? h('div', { class: 'card tight small muted' }, wEl) : null,
     rounds.length ? (() => {
       const now = slotOf(calendarInfo(isoBerlin(), d.settings.lot.bundesland));
-      const top = parkingRanking(rounds, placesByNumber(d), now).filter(x => x.n).slice(0, 3);
+      const top = parkingRanking(rounds, placesByNumber(d), now).slice(0, 3);
       return h('button', { class: 'card list-item', style: { display: 'block' }, onclick: () => { app.analysisTab = 'parken'; app.parkSlot = null; go('auswertung'); } },
         h('div', { class: 'small muted' }, `Jetzt am sichersten frei (${WEEKDAYS[now.wd]}, ${now.window})`),
-        h('div', { class: 'row', style: { gap: '14px', marginTop: '4px' } }, top.map(x => h('span', {},
-          h('strong', {}, x.label), h('span', { class: 'small muted num' }, ` ≥ ${fmtPct(x.lower)}`)))));
+        top.length ? h('div', { class: 'row', style: { gap: '14px', marginTop: '4px' } }, top.map(x => h('span', {},
+          h('strong', {}, x.label), h('span', { class: 'small muted num' }, x.group === 'immer' ? ' immer frei' : ` ${fmtPct(x.free)} frei`))))
+          : h('div', { class: 'small' }, 'Kein verlässlich freier Platz bekannt.'));
     })() : null,
     ...reminders,
     h('div', { class: 'kpis' },

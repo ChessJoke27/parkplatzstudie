@@ -204,27 +204,47 @@ const LEVELS = [
   ['all', 'alle Rundgänge', () => true]
 ];
 
+export const PARK_GROUPS = {
+  immer: { label: 'Immer frei', hint: 'In keinem einzigen Rundgang belegt oder gesperrt – die sicherste Wahl.' },
+  meist: { label: 'Fast immer frei', hint: 'Insgesamt nur selten belegt und zu dieser Zeit meist frei.' },
+  zeitweise: { label: 'Nur zu dieser Zeit oft frei', hint: 'Sonst häufig belegt. Kann jederzeit doch belegt sein – nur als Notlösung.' }
+};
+
 /**
- * Rangliste der Plätze nach Wahrscheinlichkeit, frei zu sein, für einen Slot.
- * Sortiert nach der vorsichtigen Untergrenze (95 %) der Frei-Quote.
- * Je Platz wird die genaueste Ebene mit mindestens minN Beobachtungen verwendet.
+ * Wo kann man zu einem Zeitpunkt am sichersten parken?
+ * Entscheidend ist zuerst, wie verlässlich ein Platz INSGESAMT frei ist (über alle Rundgänge),
+ * erst danach, wie oft er im gewählten Zeitfenster frei war.
+ * Gruppen: immer (nie belegt/gesperrt) · meist (insgesamt ≥ meistShare frei) · zeitweise (nur im Zeitfenster oft frei).
  */
-export function parkingRanking(rounds, places, slot, minN = 3) {
-  const list = places.map(p => {
+export function parkingRanking(rounds, places, slot, { minN = 3, meistShare = 0.75, slotShare = 0.5 } = {}) {
+  const out = [];
+  for (const p of places) {
+    let F = 0, n = 0;
+    for (const r of rounds) { const s = stateOf(r, p.id); if (!s) continue; n++; if (s === 'F') F++; }
+    if (!n || !F) continue;
+    // Zeitfenster: genaueste Ebene mit genug Beobachtungen
+    let sl = null;
     for (const [key, label, match] of LEVELS) {
-      let F = 0, n = 0;
+      let f = 0, m = 0;
       for (const r of rounds) {
         if (!match(r, slot)) continue;
         const s = stateOf(r, p.id);
         if (!s) continue;
-        n++; if (s === 'F') F++;
+        m++; if (s === 'F') f++;
       }
-      if (n >= minN || key === 'all') {
-        return { id: p.id, label: p.label, note: p.note || '', F, n, free: n ? F / n : null, lower: n ? wilson(F, n)[0] : null, level: key, levelLabel: label };
-      }
+      if (m >= minN || key === 'all') { sl = { F: f, n: m, free: m ? f / m : null, level: key, levelLabel: label }; break; }
     }
-  });
-  return list.sort((a, b) => (b.lower ?? -1) - (a.lower ?? -1) || (b.free ?? -1) - (a.free ?? -1) || b.n - a.n);
+    const free = F / n;
+    const group = F === n ? 'immer' : free >= meistShare ? 'meist' : 'zeitweise';
+    if (group !== 'immer' && (sl.free == null || sl.free < slotShare)) continue; // zu dieser Zeit meist nicht frei
+    out.push({
+      id: p.id, label: p.label, note: p.note || '', group,
+      F, n, free, lower: wilson(F, n)[0],
+      slotF: sl.F, slotN: sl.n, slotFree: sl.free, level: sl.level, levelLabel: sl.levelLabel
+    });
+  }
+  const gOrder = { immer: 0, meist: 1, zeitweise: 2 };
+  return out.sort((a, b) => gOrder[a.group] - gOrder[b.group] || b.lower - a.lower || (b.slotFree ?? 0) - (a.slotFree ?? 0) || b.n - a.n);
 }
 
 /** Mittlere Zahl freier Plätze je Wochentag × Zeitfenster */

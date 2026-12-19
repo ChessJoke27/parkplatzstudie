@@ -3,7 +3,7 @@ import { h, clear, fmtPct, fmtDate, fmtTime, fmtNum, isoBerlin } from '../util.j
 import { calendarInfo } from '../calendar.js';
 import { app, page, head, go, sheet, backBtn, askText, toast } from '../app.js';
 import { placesByNumber, STATES } from '../model.js';
-import { selectRounds, overview, placeStats, coverage, groupedOcc, timeline, VACANCY_LABEL, parkingRanking, freeByTime, slotOf } from '../analysis.js';
+import { selectRounds, overview, placeStats, coverage, groupedOcc, timeline, VACANCY_LABEL, parkingRanking, freeByTime, slotOf, PARK_GROUPS } from '../analysis.js';
 import { WINDOWS, WEEKDAYS, WEEKDAY_ORDER } from '../calendar.js';
 import { WEATHER_CATS } from '../weather.js';
 import { barChart, lineChart, hBars, heatmap, quoteColor } from '../charts.js';
@@ -80,7 +80,6 @@ function parken(c, rerender) {
   const isNow = !app.parkSlot;
   const setSlot = s => { app.parkSlot = s.wd === now.wd && s.window === now.window ? null : s; rerender(); };
   const ranking = parkingRanking(c.rounds, c.places, slot);
-  const top = ranking.filter(x => x.n).slice(0, 10);
   const ft = freeByTime(c.rounds, c.ids);
   let best = null;
   for (const d of WEEKDAY_ORDER) for (const w of WINDOWS) { const x = ft[d][w]; if (x.mean != null && (!best || x.mean > best.mean)) best = { d, w, mean: x.mean, n: x.n }; }
@@ -88,19 +87,29 @@ function parken(c, rerender) {
     h('button', { class: 'chip' + (isNow ? ' on' : ''), onclick: () => { app.parkSlot = null; rerender(); } }, 'Jetzt'),
     WEEKDAY_ORDER.map(d => h('button', { class: 'chip' + (!isNow && slot.wd === d ? ' on' : ''), onclick: () => setSlot({ ...slot, wd: d, weekend: d === 0 || d === 6 }) }, WEEKDAYS[d].slice(0, 2))));
   const winSeg = h('div', { class: 'seg' }, WINDOWS.map(w => h('button', { class: slot.window === w ? 'on' : '', onclick: () => setSlot({ ...slot, window: w }) }, w)));
-  const bestByType = (weekend, w) => parkingRanking(c.rounds, c.places, { wd: -1, window: w, weekend }).find(x => x.n);
-  return h('div', {},
-    dayChips, winSeg,
-    h('div', { class: 'card' },
-      h('h2', {}, `Am sichersten frei: ${WEEKDAYS[slot.wd]}, ${slot.window}${isNow ? ' (jetzt)' : ''}`),
-      h('p', { class: 'tiny muted', style: { margin: '0 0 8px' } }, 'Sortiert nach der vorsichtigen Schätzung: Mit 95 % Sicherheit ist der Platz zu dieser Zeit mindestens so oft frei. Gesperrte Plätze zählen als nicht nutzbar.'),
-      top.length ? h('div', {}, top.map((x, i) => h('button', { class: 'list-item', style: { padding: '10px 0' }, onclick: () => go('platz/' + x.id) },
-        h('strong', { class: 'num', style: { width: '22px', color: 'var(--ink-3)' } }, i + 1),
+  const bestByType = (weekend, w) => parkingRanking(c.rounds, c.places, { wd: -1, window: w, weekend })[0];
+  const levelText = x => ({ exact: `${WEEKDAYS[slot.wd]}, ${slot.window}`, daytype: `${slot.weekend ? 'Wochenenden' : 'Werktage'}, ${slot.window}`, window: `alle Tage, ${slot.window}`, all: 'alle Rundgänge' }[x.level]);
+  const color = { immer: 'var(--frei)', meist: 'color-mix(in srgb, var(--frei) 60%, var(--unklar))', zeitweise: 'var(--unklar)' };
+  const groupCard = g => {
+    const items = ranking.filter(x => x.group === g);
+    const show = g === 'zeitweise' ? items.slice(0, 8) : items;
+    return h('div', { class: 'card', style: { borderLeft: `4px solid ${color[g]}` } },
+      h('div', { class: 'row between' }, h('h2', {}, PARK_GROUPS[g].label), h('span', { class: 'badge neutral' }, items.length)),
+      h('p', { class: 'tiny muted', style: { margin: '2px 0 6px' } }, PARK_GROUPS[g].hint),
+      show.length ? show.map(x => h('button', { class: 'list-item', style: { padding: '9px 0' }, onclick: () => go('platz/' + x.id) },
         h('strong', { style: { width: '44px' } }, x.label),
         h('div', { class: 'grow' },
-          h('div', { class: 'small num' }, `frei in ${x.F} von ${x.n} (${fmtPct(x.free)})`),
-          x.level !== 'exact' ? h('div', { class: 'tiny muted' }, 'Grundlage: ' + ({ daytype: `${slot.weekend ? 'Wochenenden' : 'Werktage'}, ${slot.window}`, window: `alle Tage, ${slot.window}`, all: 'alle Rundgänge' }[x.level])) : null),
-        h('span', { class: 'num', style: { fontWeight: 700, color: 'var(--frei)' } }, '≥ ' + fmtPct(x.lower))))) : h('p', { class: 'muted' }, 'Noch keine Daten.')),
+          h('div', { class: 'small num' }, g === 'immer' ? `in allen ${x.n} Rundgängen frei` : `insgesamt frei in ${x.F} von ${x.n} (${fmtPct(x.free)})`),
+          g === 'immer' ? null : h('div', { class: 'tiny muted num' }, `${levelText(x)}: frei in ${x.slotF} von ${x.slotN}`)),
+        h('span', { class: 'chev' }, '›')))
+        : h('p', { class: 'small muted', style: { margin: 0 } }, g === 'immer' ? 'Kein Platz war bisher in jedem Rundgang frei.' : 'Keiner.'),
+      items.length > show.length ? h('p', { class: 'tiny muted' }, `… und ${items.length - show.length} weitere`) : null);
+  };
+  return h('div', {},
+    dayChips, winSeg,
+    h('p', { class: 'small', style: { margin: '0 2px 10px' } }, h('strong', {}, `${WEEKDAYS[slot.wd]}, ${slot.window}${isNow ? ' (jetzt)' : ''}`),
+      h('span', { class: 'muted' }, ' – erst die verlässlichsten Plätze, dann die unsicheren. Gesperrt zählt als nicht nutzbar.')),
+    groupCard('immer'), groupCard('meist'), groupCard('zeitweise'),
     h('div', { class: 'card' },
       h('h2', {}, 'Wann ist am meisten frei?'),
       h('p', { class: 'tiny muted', style: { margin: '0 0 8px' } }, 'Durchschnittlich freie Plätze je Wochentag und Tageszeit. Leer = noch kein Rundgang.'),
@@ -117,9 +126,9 @@ function parken(c, rerender) {
         h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Werktag'), h('th', {}, 'Wochenende'))),
         h('tbody', {}, WINDOWS.map(w => h('tr', {}, h('td', {}, w), [false, true].map(we => {
           const x = bestByType(we, w);
-          return h('td', { onclick: () => x && go('platz/' + x.id) }, x ? `${x.label} · ≥ ${fmtPct(x.lower)}` : '–');
+          return h('td', { onclick: () => x && go('platz/' + x.id) }, x ? `${x.label} · ${x.group === 'immer' ? 'immer frei' : fmtPct(x.free)}` : '–');
         })))))),
-      h('p', { class: 'tiny muted' }, 'Wert = vorsichtige Untergrenze, wie oft der Platz zu dieser Zeit frei war.')));
+      h('p', { class: 'tiny muted' }, 'Der verlässlichste Platz: zuerst Plätze, die immer frei waren, sonst der insgesamt am häufigsten freie.')));
 }
 
 function uebersicht(c) {

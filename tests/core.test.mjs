@@ -142,16 +142,17 @@ test('Unklar wird zu Gesperrt', () => {
   assert.equal(c.G, 1); assert.equal(c.occ, 0.5);
 });
 
-test('Parken: Rangliste nach Zeitfenster', () => {
-  const rounds = synthRounds(40, i => 'F');
-  for (const r of rounds) r.obs.P02 = { s: r.calendar.window === 'Abend' ? 'F' : 'B' };
-  const slot = { wd: 1, window: 'Abend', weekend: false };
-  const rk = parkingRanking(rounds, [{ id: 'P01', label: 'P01' }, { id: 'P02', label: 'P02' }], slot);
-  assert.equal(rk[0].id, 'P01');
-  const p2 = rk.find(x => x.id === 'P02');
-  assert.equal(p2.free, 1);
-  const rkM = parkingRanking(rounds, [{ id: 'P02', label: 'P02' }], { wd: 1, window: 'Morgen', weekend: false });
-  assert.equal(rkM[0].free, 0);
+test('Parken: verlässliche Plätze vor nur zeitweise freien', () => {
+  const rounds = synthRounds(40, () => 'F');
+  for (const r of rounds) {
+    r.obs.P02 = { s: r.calendar.window === 'Abend' ? 'F' : 'B' };           // nur abends frei
+    r.obs.P03 = { s: r.startedAt === rounds[0].startedAt ? 'B' : 'F' };    // einmal belegt
+  }
+  const places = ['P01', 'P02', 'P03'].map(id => ({ id, label: id }));
+  const rk = parkingRanking(rounds, places, { wd: 1, window: 'Abend', weekend: false });
+  assert.deepEqual(rk.map(x => [x.id, x.group]), [['P01', 'immer'], ['P03', 'meist'], ['P02', 'zeitweise']]);
+  const morgen = parkingRanking(rounds, places, { wd: 1, window: 'Morgen', weekend: false });
+  assert.ok(!morgen.find(x => x.id === 'P02'), 'morgens nie frei -> nicht empfohlen');
 });
 
 test('Sync-Zusammenführung', () => {
